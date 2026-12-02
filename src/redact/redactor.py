@@ -2,7 +2,6 @@
 
 import contextlib
 import os
-import shutil
 import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
@@ -17,7 +16,6 @@ from redact.matcher import find_matches
 from redact.patterns import Pattern
 
 REPLACEMENT = "[REDACTED]"
-INFO_KEYS = ("title", "author", "subject", "keywords", "creator", "producer")
 
 
 @dataclass
@@ -35,14 +33,40 @@ class FileResult:
 
 
 def _sub(text: str, patterns: list[Pattern], counts: Counter[str]) -> str:
+    """Replace every match of every pattern, matching against the original text only."""
+    spans: list[tuple[int, int]] = []
     for pattern in patterns:
-        text, n = pattern.regex.subn(lambda _m: REPLACEMENT, text)
-        if n:
-            counts[pattern.label] += n
-    return text
+        for found in pattern.regex.finditer(text):
+            if found.end() > found.start():
+                spans.append((found.start(), found.end()))
+                counts[pattern.label] += 1
+    out: list[str] = []
+    pos = 0
+    for start, end in sorted(spans):
+        if start < pos:  # overlaps a span already replaced
+            pos = max(pos, end)
+            continue
+        out.append(text[pos:start])
+        out.append(REPLACEMENT)
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _merge_rects(rects: list[pymupdf.Rect]) -> list[pymupdf.Rect]:
+    """Union rects that overlap, so overlapping matches get one label."""
+    merged: list[pymupdf.Rect] = []
+    for rect in rects:
+        rect = pymupdf.Rect(rect)
+        for other in [m for m in merged if m.intersects(rect)]:
+            merged.remove(other)
+            rect |= other
+        merged.append(rect)
+    return merged
 
 
 def _redact_page(page: pymupdf.Page, rects: list[pymupdf.Rect]) -> None:
+    rects = _merge_rects(rects)
     for rect in rects:
         page.add_redact_annot(rect, fill=(1, 1, 1))
     page.apply_redactions(
@@ -60,16 +84,15 @@ def _redact_page(page: pymupdf.Page, rects: list[pymupdf.Rect]) -> None:
 
 
 def _redact_metadata(doc: pymupdf.Document, patterns: list[Pattern], result: FileResult) -> None:
-    info = dict(doc.metadata or {})
-    changed = {}
-    for key in INFO_KEYS:
-        value = info.get(key)
-        if value:
-            new = _sub(value, patterns, result.meta_counts)
-            if new != value:
-                changed[key] = new
-    if changed:
-        doc.set_metadata({**info, **changed})
+    kind, ref = doc.xref_get_key(-1, "Info")
+    if kind == "xref":
+        info = int(ref.split()[0])
+        for key in doc.xref_get_keys(info):
+            kind, value = doc.xref_get_key(info, key)
+            if kind == "string" and value:
+                new = _sub(value, patterns, result.meta_counts)
+                if new != value:
+                    doc.xref_set_key(info, key, pymupdf.get_pdf_str(new))
 
     xmp = doc.get_xml_metadata()
     if not xmp:
@@ -77,7 +100,10 @@ def _redact_metadata(doc: pymupdf.Document, patterns: list[Pattern], result: Fil
     try:
         dom = minidom.parseString(xmp.encode("utf-8"))
     except ExpatError:
-        if any(p.regex.search(xmp) for p in patterns):
+        hit = [p for p in patterns if p.regex.search(xmp)]
+        if hit:
+            for p in hit:
+                result.meta_counts[p.label] += 1
             doc.del_xml_metadata()
             result.warnings.append("XMP metadata could not be parsed and matched; removed it")
         return
@@ -143,12 +169,8 @@ def redact_file(job: Job, patterns: list[Pattern], dry_run: bool = False) -> Fil
             _redact_metadata(doc, patterns, result)
             if dry_run or job.dest is None:
                 return result
-            if result.total:
+            if result.total or job.dest != job.src:
                 _save(doc, job.dest)
-                return result
-        if job.dest != job.src:
-            job.dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(job.src, job.dest)
     except Exception as exc:
         result.error = f"{type(exc).__name__}: {exc}"
     return result

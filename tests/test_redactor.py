@@ -154,3 +154,58 @@ def test_no_match_in_place_untouched_and_dry_run(tmp_path, pdf_factory):
     dest = tmp_path / "o2" / "b.pdf"
     res = redact_file(Job(src2, dest), pats(tmp_path), dry_run=True)
     assert res.total == 1 and not dest.parent.exists()
+
+
+def test_bad_xmp_only_match_is_saved(tmp_path, pdf_factory):
+    src = pdf_factory(lines=["nothing here"], xmp="<x:xmpmeta>John Smith <broken")
+    res, dest = run(tmp_path, src)
+    assert res.meta_counts[SECRET] == 1
+    assert "Smith" not in pymupdf.open(dest).get_xml_metadata()
+    assert b"Smith" not in dest.read_bytes()
+    # in place too
+    res = redact_file(Job(src, src), pats(tmp_path))
+    assert res.total == 1 and b"Smith" not in src.read_bytes()
+
+
+def test_overlapping_patterns_draw_one_label(tmp_path, pdf_factory):
+    src = pdf_factory(lines=["Hello John Smith here"])
+    res, dest = run(tmp_path, src, "John\nJohn Smith")
+    assert res.total == 2
+    page = pymupdf.open(dest)[0]
+    assert [w[4] for w in page.get_text("words")].count("[REDACTED]") == 1
+    assert "Smith" not in page.get_text()
+
+
+def test_custom_info_keys_redacted(tmp_path, pdf_factory):
+    src = pdf_factory(lines=["x"], metadata={"title": "t"})
+    doc = pymupdf.open(src)
+    info = int(doc.xref_get_key(-1, "Info")[1].split()[0])
+    doc.xref_set_key(info, "Company", pymupdf.get_pdf_str("John Smith Ltd"))
+    doc.saveIncr()
+    doc.close()
+    res, dest = run(tmp_path, src)
+    doc = pymupdf.open(dest)
+    info = int(doc.xref_get_key(-1, "Info")[1].split()[0])
+    assert doc.xref_get_key(info, "Company")[1] == "[REDACTED] Ltd"
+    assert res.meta_counts[SECRET] == 1
+
+
+def test_patterns_do_not_match_inserted_replacement(tmp_path, pdf_factory):
+    src = pdf_factory(lines=["x"], metadata={"title": "About John Smith"})
+    res, dest = run(tmp_path, src, "John Smith\nredacted")
+    assert pymupdf.open(dest).metadata["title"] == "About [REDACTED]"
+    assert res.meta_counts["redacted"] == 0
+
+
+def test_output_without_matches_is_rewritten(tmp_path, pdf_factory):
+    src = pdf_factory(lines=["plain"])
+    doc = pymupdf.open(src)
+    xref = doc.get_new_xref()
+    doc.update_object(xref, "<<>>")
+    doc.update_stream(xref, b"orphanzz", compress=False)
+    doc.saveIncr()
+    doc.close()
+    assert b"orphanzz" in src.read_bytes()
+    res, dest = run(tmp_path, src)
+    assert res.total == 0
+    assert b"orphanzz" not in dest.read_bytes()

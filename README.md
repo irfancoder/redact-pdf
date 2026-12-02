@@ -26,7 +26,7 @@ redact -p patterns.txt --dry-run docs/               # only report, write nothin
 - Directories are searched recursively for `*.pdf`. A file argument goes to `out/<name>`; a
   file under a directory argument goes to `out/<dirname>/<path inside it>`.
 - `-o` and `--in-place` are mutually exclusive; one is required unless `--dry-run` is given.
-  With `--in-place`, files with no matches are not touched. With `-o`, they are copied.
+  With `--in-place`, files with no matches are not touched. With `-o`, they are still rewritten (fully, dropping old revisions) into the output.
 - `--case-sensitive` turns off the default case-insensitive matching.
 
 Example summary:
