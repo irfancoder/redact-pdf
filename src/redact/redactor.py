@@ -6,6 +6,7 @@ import shutil
 import tempfile
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 from xml.dom import minidom
 from xml.parsers.expat import ExpatError
 
@@ -95,7 +96,7 @@ def _redact_metadata(doc: pymupdf.Document, patterns: list[Pattern], result: Fil
         doc.set_xml_metadata("".join(n.toxml() for n in dom.childNodes))
 
 
-def _save(doc: pymupdf.Document, dest) -> None:
+def _save(doc: pymupdf.Document, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=dest.parent, suffix=".pdf.tmp")
     os.close(fd)
