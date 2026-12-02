@@ -40,19 +40,20 @@ def collect_inputs(inputs: list[Path], output: Path | None, in_place: bool) -> l
             for found in sorted(p for p in arg.rglob("*") if p.is_file() and _is_pdf(p)):
                 if out_root is not None and found.resolve().is_relative_to(out_root):
                     continue
-                add(found, Path(base.name) / found.resolve().relative_to(base))
+                add(found, Path(base.name) / found.relative_to(arg))
         elif arg.is_file() and _is_pdf(arg):
             add(arg, Path(arg.name))
         else:
             raise UsageError(f"{arg}: not a PDF file or directory")
 
-    dests: dict[Path, Path] = {}
+    dests: dict[str, Path] = {}
     for job in jobs:
         if job.dest is None:
             continue
-        if out_root is not None and job.dest == job.src.resolve():
+        key = str(job.dest).casefold()  # case-insensitive file systems (macOS, Windows)
+        if out_root is not None and key == str(job.src.resolve()).casefold():
             raise UsageError(f"{job.src}: output would overwrite the source")
-        if job.dest in dests:
-            raise UsageError(f"{dests[job.dest]} and {job.src} both map to {job.dest}")
-        dests[job.dest] = job.src
+        if key in dests:
+            raise UsageError(f"{dests[key]} and {job.src} both map to {job.dest}")
+        dests[key] = job.src
     return jobs

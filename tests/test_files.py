@@ -67,3 +67,18 @@ def test_destination_equal_to_source_rejected(tmp_path):
     a = touch(tmp_path / "a.pdf")
     with pytest.raises(UsageError, match="overwrite"):
         collect_inputs([a], tmp_path, False)
+
+
+def test_case_only_collision_rejected(tmp_path):
+    a = touch(tmp_path / "x" / "A.pdf")
+    b = touch(tmp_path / "y" / "a.pdf")
+    with pytest.raises(UsageError, match="both map"):
+        collect_inputs([a, b], tmp_path / "out", False)
+
+
+def test_symlink_pointing_outside_input_dir(tmp_path):
+    target = touch(tmp_path / "elsewhere" / "a.pdf")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "link.pdf").symlink_to(target)
+    (job,) = collect_inputs([tmp_path / "docs"], tmp_path / "out", False)
+    assert job.dest == (tmp_path / "out" / "docs" / "link.pdf").resolve()
