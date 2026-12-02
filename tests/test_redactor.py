@@ -252,3 +252,29 @@ def test_info_dates_left_alone(tmp_path, pdf_factory):
     res, dest = run(tmp_path, src, r"re:\d{6,}")
     assert res.total == 0
     assert pymupdf.open(dest).metadata["creationDate"] == "D:20240101120000Z"
+
+
+@pytest.mark.parametrize("rotate", [90, 270])
+def test_vertical_text_fully_removed(tmp_path, rotate):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((300, 400), "Name: John Smith here", fontsize=12, rotate=rotate)
+    src = tmp_path / "v.pdf"
+    doc.save(src)
+    res, dest = run(tmp_path, src)
+    assert res.total == 1
+    text = pymupdf.open(dest)[0].get_text()
+    assert not set("JohnSmit") & set(text.replace("Name", "").replace("here", "")), text
+    assert "Name" in text and "here" in text
+
+
+def test_output_symlink_not_followed(tmp_path, pdf_factory):
+    src = pdf_factory("src.pdf", lines=["Hi John Smith"])
+    before = src.read_bytes()
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "o.pdf").symlink_to(src)
+    res = redact_file(Job(src, out / "o.pdf"), pats(tmp_path))
+    assert res.error is None and res.total == 1
+    assert src.read_bytes() == before
+    assert not (out / "o.pdf").is_symlink()

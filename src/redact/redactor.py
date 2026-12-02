@@ -75,14 +75,25 @@ def _merge_rects(rects: list[pymupdf.Rect]) -> list[pymupdf.Rect]:
     return merged
 
 
-def _redact_page(page: pymupdf.Page, rects: list[pymupdf.Rect]) -> None:
-    for rect in rects:
-        # Inset vertically: MuPDF removes every glyph the rect touches, and at tight leading
-        # the full glyph box reaches into the lines above and below.
+def _inset(rect: pymupdf.Rect, direction: tuple[float, float]) -> pymupdf.Rect:
+    """Shrink a rect across its line (not along it): MuPDF removes every glyph the rect
+    touches, and at tight leading the full glyph box reaches into neighbouring lines. Text at
+    other angles gets no inset."""
+    dx, dy = direction
+    if abs(dy) < 0.1:
         inset = rect.height * 0.25
-        page.add_redact_annot(
-            pymupdf.Rect(rect.x0, rect.y0 + inset, rect.x1, rect.y1 - inset), fill=(1, 1, 1)
-        )
+        return pymupdf.Rect(rect.x0, rect.y0 + inset, rect.x1, rect.y1 - inset)
+    if abs(dx) < 0.1:
+        inset = rect.width * 0.25
+        return pymupdf.Rect(rect.x0 + inset, rect.y0, rect.x1 - inset, rect.y1)
+    return rect
+
+
+def _redact_page(
+    page: pymupdf.Page, rects: list[pymupdf.Rect], dirs: list[tuple[float, float]]
+) -> None:
+    for rect, direction in zip(rects, dirs, strict=True):
+        page.add_redact_annot(_inset(rect, direction), fill=(1, 1, 1))
     page.apply_redactions(
         images=pymupdf.PDF_REDACT_IMAGE_NONE,
         graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
@@ -140,7 +151,6 @@ def _redact_metadata(doc: pymupdf.Document, patterns: list[Pattern], result: Fil
 
 
 def _save(doc: pymupdf.Document, dest: Path) -> None:
-    dest = dest.resolve()  # a symlink's target is replaced, not the link
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=dest.parent, suffix=".pdf.tmp")
     os.close(fd)
@@ -183,11 +193,19 @@ def redact_file(job: Job, patterns: list[Pattern], dry_run: bool = False) -> Fil
                 for m in matches:
                     result.page_counts[m.pattern.label] += 1
                 if matches:
-                    _redact_page(page, [r for m in matches for r in m.rects])
+                    _redact_page(
+                        page,
+                        [r for m in matches for r in m.rects],
+                        [d for m in matches for d in m.dirs],
+                    )
             _redact_metadata(doc, patterns, result)
             if dry_run or job.dest is None:
                 return result
-            if result.total or job.dest != job.src:
+            if job.dest == job.src:
+                if result.total:
+                    # in place: a symlink's target is replaced, not the link
+                    _save(doc, job.dest.resolve())
+            else:
                 _save(doc, job.dest)
     except Exception as exc:
         result.error = f"{type(exc).__name__}: {exc}"
