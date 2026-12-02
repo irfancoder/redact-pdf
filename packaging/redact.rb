@@ -50,7 +50,7 @@ class Redact < Formula
     ENV.prepend_path "PATH", libexec/"bin"
     venv.pip_install_and_link buildpath, build_isolation: false
     # Link only redact.
-    bin.children.each { |f| f.unlink unless f.basename.to_s == "redact" }
+    bin.children.each { |f| f.unlink if f.basename.to_s != "redact" }
   end
 
   test do
