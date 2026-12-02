@@ -7,13 +7,24 @@ metadata (info dictionary and XMP).
 
 ## Install
 
+### Homebrew
+
+```sh
+brew install irfancoder/tools/redact
+redact --version
+```
+
+macOS. Update with `brew upgrade redact`. The formula installs `redact` with its own copy of
+PyMuPDF, so nothing else on your system changes.
+
+### From source
+
 ```sh
 uv tool install .
 redact --help
 ```
 
-Needs Python 3.11+. Built on [PyMuPDF](https://pymupdf.readthedocs.io), which is licensed
-under the **AGPL**: check that this suits how you distribute `redact`.
+Needs Python 3.11+.
 
 ## Usage
 
@@ -79,3 +90,11 @@ Plain text in page content and document metadata only. Not redacted: annotations
 fields, bookmarks, text inside images (no OCR), text outside the visible page box, words
 split by a hyphen across lines, and a match that spans two pages. Output is saved as a full
 rewrite (never an incremental save), unencrypted.
+
+## Licence
+
+AGPL-3.0-or-later; see [LICENSE](LICENSE). [PyMuPDF](https://pymupdf.readthedocs.io), which
+`redact` is built on, is licensed under the AGPL too.
+
+`packaging/redact.rb` is the draft of the Homebrew formula kept in the tap
+(`irfancoder/homebrew-tools`).
