@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Truly redact text across many PDFs"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["pymupdf>=1.24"]
+dependencies = ["pymupdf>=1.24,<1.28"]
 
 [project.scripts]
 redact = "redact.cli:main"
@@ -25,3 +25,7 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore:builtin type .* has no __module__ attribute:DeprecationWarning"]

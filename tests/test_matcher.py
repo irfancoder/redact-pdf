@@ -45,4 +45,3 @@ def test_match_wraps_lines(tmp_path, pdf_factory):
     (m,) = find_matches(page, pats(tmp_path, "Johnathan Smithers"))
     assert len(m.rects) == 2
     assert m.rects[0].y0 != m.rects[1].y0
-
