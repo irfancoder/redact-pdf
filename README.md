@@ -61,6 +61,11 @@ re:\d{3}-\d{4}
 - An invalid regex, or a file with no patterns, stops the run with exit code 2 before any PDF
   is touched.
 
+Two inputs whose output paths differ only by letter case (`Report.pdf` and `report.pdf`) are
+treated as a collision on every platform, and the run stops with exit code 2. This keeps
+case-insensitive file systems (macOS, Windows) from silently overwriting one output with the
+other. Date entries (`CreationDate`, `ModDate`) in the info dictionary are left alone.
+
 ## Exit codes
 
 - `0`: every file was processed.

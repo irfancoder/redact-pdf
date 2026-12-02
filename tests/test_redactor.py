@@ -209,3 +209,46 @@ def test_output_without_matches_is_rewritten(tmp_path, pdf_factory):
     res, dest = run(tmp_path, src)
     assert res.total == 0
     assert b"orphanzz" not in dest.read_bytes()
+
+
+def _leading_pdf(path, leading, fontsize=10):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    rows = ["Name: John Smith keepkeepkeep", "keepkeepme Jane Doe tailtail"]
+    for i, row in enumerate(rows):
+        page.insert_text(
+            (72, 100 + i * fontsize * leading), row, fontname="helv", fontsize=fontsize
+        )
+    doc.save(path)
+    return path
+
+
+@pytest.mark.parametrize("leading", [0.95, 1.0, 1.1])
+def test_neighbouring_lines_survive_tight_leading(tmp_path, leading):
+    src = _leading_pdf(tmp_path / "t.pdf", leading)
+    res, dest = run(tmp_path, src, "John Smith\nJane Doe")
+    assert res.total == 2
+    page = pymupdf.open(dest)[0]
+    got = [w[4] for w in page.get_text("words")]
+    for word in ("Name:", "keepkeepkeep", "keepkeepme", "tailtail"):
+        assert word in got
+    assert got.count("[REDACTED]") == 2
+    text = page.get_text()
+    assert "John" not in text and "Smith" not in text and "Jane" not in text and "Doe" not in text
+
+
+def test_in_place_redacts_symlink_target(tmp_path, pdf_factory):
+    target = pdf_factory("target.pdf", lines=["John Smith"])
+    link = tmp_path / "link.pdf"
+    link.symlink_to(target)
+    res = redact_file(Job(link, link), pats(tmp_path))
+    assert res.error is None and res.total == 1
+    assert link.is_symlink()
+    assert "Smith" not in pymupdf.open(target)[0].get_text()
+
+
+def test_info_dates_left_alone(tmp_path, pdf_factory):
+    src = pdf_factory(lines=["x"], metadata={"creationDate": "D:20240101120000Z", "title": "t"})
+    res, dest = run(tmp_path, src, r"re:\d{6,}")
+    assert res.total == 0
+    assert pymupdf.open(dest).metadata["creationDate"] == "D:20240101120000Z"

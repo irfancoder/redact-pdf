@@ -53,27 +53,42 @@ def _sub(text: str, patterns: list[Pattern], counts: Counter[str]) -> str:
     return "".join(out)
 
 
+def _same_line(a: pymupdf.Rect, b: pymupdf.Rect) -> bool:
+    overlap = min(a.y1, b.y1) - max(a.y0, b.y0)
+    return a.intersects(b) and overlap > 0.5 * min(a.height, b.height)
+
+
 def _merge_rects(rects: list[pymupdf.Rect]) -> list[pymupdf.Rect]:
-    """Union rects that overlap, so overlapping matches get one label."""
-    merged: list[pymupdf.Rect] = []
-    for rect in rects:
-        rect = pymupdf.Rect(rect)
-        for other in [m for m in merged if m.intersects(rect)]:
-            merged.remove(other)
-            rect |= other
-        merged.append(rect)
+    """Union overlapping rects on the same line, until stable, so they share one label."""
+    merged = [pymupdf.Rect(r) for r in rects]
+    changed = True
+    while changed:
+        changed = False
+        for i, a in enumerate(merged):
+            for j in range(i + 1, len(merged)):
+                if _same_line(a, merged[j]):
+                    merged[i] = a | merged.pop(j)
+                    changed = True
+                    break
+            if changed:
+                break
     return merged
 
 
 def _redact_page(page: pymupdf.Page, rects: list[pymupdf.Rect]) -> None:
-    rects = _merge_rects(rects)
     for rect in rects:
-        page.add_redact_annot(rect, fill=(1, 1, 1))
+        # Inset vertically: MuPDF removes every glyph the rect touches, and at tight leading
+        # the full glyph box reaches into the lines above and below.
+        inset = rect.height * 0.25
+        page.add_redact_annot(
+            pymupdf.Rect(rect.x0, rect.y0 + inset, rect.x1, rect.y1 - inset), fill=(1, 1, 1)
+        )
     page.apply_redactions(
         images=pymupdf.PDF_REDACT_IMAGE_NONE,
         graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
         text=pymupdf.PDF_REDACT_TEXT_REMOVE,
     )
+    rects = _merge_rects(rects)
     unit = pymupdf.get_text_length(REPLACEMENT, "helv", 1)
     for rect in rects:
         size = min(rect.height * 0.8, rect.width / unit)
@@ -88,6 +103,8 @@ def _redact_metadata(doc: pymupdf.Document, patterns: list[Pattern], result: Fil
     if kind == "xref":
         info = int(ref.split()[0])
         for key in doc.xref_get_keys(info):
+            if key in ("CreationDate", "ModDate"):
+                continue
             kind, value = doc.xref_get_key(info, key)
             if kind == "string" and value:
                 new = _sub(value, patterns, result.meta_counts)
@@ -123,6 +140,7 @@ def _redact_metadata(doc: pymupdf.Document, patterns: list[Pattern], result: Fil
 
 
 def _save(doc: pymupdf.Document, dest: Path) -> None:
+    dest = dest.resolve()  # a symlink's target is replaced, not the link
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=dest.parent, suffix=".pdf.tmp")
     os.close(fd)
