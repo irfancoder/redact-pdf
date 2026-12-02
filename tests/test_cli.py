@@ -1,3 +1,4 @@
+import importlib.metadata
 import subprocess
 import sys
 
@@ -22,6 +23,14 @@ def test_help():
     with pytest.raises(SystemExit) as e:
         main(["--help"])
     assert e.value.code == 0
+
+
+def test_version(capsys):
+    with pytest.raises(SystemExit) as e:
+        main(["--version"])
+    assert e.value.code == 0
+    assert capsys.readouterr().out == f"redact {importlib.metadata.version('redact')}\n"
+    assert importlib.metadata.version("redact") == "0.1.0"
 
 
 def test_module_entry_point():

@@ -1,5 +1,6 @@
 import argparse
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 from redact.files import UsageError, collect_inputs
@@ -14,6 +15,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Truly redact text matching a list of patterns across many PDFs.",
         epilog="Exit codes: 0 all files processed, 1 some skipped or failed, 2 usage error.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {version('redact')}")
     parser.add_argument(
         "-p", "--patterns", required=True, type=Path, help="patterns file, one per line"
     )
