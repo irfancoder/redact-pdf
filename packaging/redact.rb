@@ -46,6 +46,8 @@ class Redact < Formula
       r = resource(name)
       r.stage { venv.pip_install Pathname.pwd/r.downloader.basename }
     end
+    # uv_build finds its uv-build executable on PATH.
+    ENV.prepend_path "PATH", libexec/"bin"
     venv.pip_install_and_link buildpath, build_isolation: false
     # Link only redact.
     bin.children.each { |f| f.unlink unless f.basename.to_s == "redact" }
